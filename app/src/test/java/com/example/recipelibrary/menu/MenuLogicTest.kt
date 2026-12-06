@@ -78,4 +78,102 @@ class MenuLogicTest {
         assertEquals("Choisis une recette pour Mardi", MenuLogic.pickBannerLabel(2, 4))
         assertEquals("Choisis une recette pour Mardi", MenuLogic.pickBannerLabel(2, -1))
     }
+
+    // ── Spec 004 : repas, placement, semaine (T004) ──
+
+    private fun e(id: String, day: Int? = null, meal: Int? = null, position: Int = 0, createdAt: Long = 0) =
+        MenuEntry(id = id, recipeId = "r$id", day = day, meal = meal, position = position, createdAt = createdAt)
+
+    @Test fun mealName_knownAndUnknown() {
+        assertEquals("Petit-déjeuner", MenuLogic.mealName(1))
+        assertEquals("Midi", MenuLogic.mealName(2))
+        assertEquals("Soir", MenuLogic.mealName(3))
+        assertNull(MenuLogic.mealName(null))
+        assertNull(MenuLogic.mealName(0))
+        assertNull(MenuLogic.mealName(4))
+    }
+
+    @Test fun dayMealLabel_dayMealOrNone() {
+        assertEquals("Lundi · Midi", MenuLogic.dayMealLabel(1, 2))
+        assertEquals("Lundi", MenuLogic.dayMealLabel(1, null))
+        assertEquals("Sans jour", MenuLogic.dayMealLabel(null, null))
+        // un repas sans jour n'existe pas : ignoré
+        assertEquals("Sans jour", MenuLogic.dayMealLabel(null, 2))
+        // valeurs invalides ignorées
+        assertEquals("Lundi", MenuLogic.dayMealLabel(1, 9))
+        assertEquals("Sans jour", MenuLogic.dayMealLabel(8, 2))
+    }
+
+    @Test fun normalizePlacement_rules() {
+        assertEquals(3 to 2, MenuLogic.normalizePlacement(3, 2))
+        assertEquals(3 to null, MenuLogic.normalizePlacement(3, null))
+        // FR-002 : pas de repas sans jour
+        assertEquals(null to null, MenuLogic.normalizePlacement(null, 2))
+        // jour invalide : sans jour, donc sans repas
+        assertEquals(null to null, MenuLogic.normalizePlacement(0, 2))
+        assertEquals(null to null, MenuLogic.normalizePlacement(8, 2))
+        // repas invalide : ignoré, le jour reste
+        assertEquals(3 to null, MenuLogic.normalizePlacement(3, 0))
+        assertEquals(3 to null, MenuLogic.normalizePlacement(3, 4))
+    }
+
+    @Test fun groupByDay_sortsByMealInsideADay_thenPosition() {
+        val g = MenuLogic.groupByDay(listOf(
+            e("sans", day = 1, meal = null, position = 0),
+            e("soir", day = 1, meal = 3, position = 1),
+            e("pdj", day = 1, meal = 1, position = 2),
+            e("midi2", day = 1, meal = 2, position = 4),
+            e("midi1", day = 1, meal = 2, position = 3)
+        ))
+        assertEquals(listOf("pdj", "midi1", "midi2", "soir", "sans"), g.single().entries.map { it.id })
+    }
+
+    @Test fun groupByDay_mealOfNoDayEntryDoesNotChangeItsGroup() {
+        val g = MenuLogic.groupByDay(listOf(e("a", day = null, meal = 2), e("b", day = 2)))
+        assertEquals(listOf(2, null), g.map { it.day })
+    }
+
+    @Test fun groupByWeek_exampleOfTheSpec() {
+        val plan = MenuLogic.groupByWeek(listOf(
+            e("quiche", day = 1, meal = 2), e("soupe", day = 1, meal = 3),
+            e("crepes", day = 2, meal = null), e("salade", day = null)
+        ))
+        assertEquals(listOf("quiche"), plan.cells[1 to 2]!!.map { it.id })
+        assertEquals(listOf("soupe"), plan.cells[1 to 3]!!.map { it.id })
+        assertEquals(listOf("crepes"), plan.noMeal[2]!!.map { it.id })
+        assertEquals(listOf("salade"), plan.unplaced.map { it.id })
+    }
+
+    @Test fun groupByWeek_everyEntryExactlyOnce_evenWithImpossibleData() {
+        val all = listOf(
+            e("a", 1, 1), e("b", 1, 1), e("c", 7, 3), e("d", 3, null), e("e", null, null),
+            e("f", null, 2),      // état impossible : repas sans jour
+            e("g", 0, 2),         // jour hors limites
+            e("h", 9, null),      // jour hors limites
+            e("i", 2, 4),         // repas hors limites : sur la ligne du jour
+            e("j", 2, 0)
+        )
+        val plan = MenuLogic.groupByWeek(all)
+        val seen = plan.cells.values.flatten() + plan.noMeal.values.flatten() + plan.unplaced
+        assertEquals(all.map { it.id }.sorted(), seen.map { it.id }.sorted())
+        assertEquals(all.size, seen.size)
+        assertEquals(listOf("e", "f", "g", "h"), plan.unplaced.map { it.id }.sorted())
+        assertEquals(listOf("i", "j"), plan.noMeal[2]!!.map { it.id }.sorted())
+        assertEquals(listOf("d"), plan.noMeal[3]!!.map { it.id })
+    }
+
+    @Test fun groupByWeek_orderPositionThenCreatedAt_sameRecipeTwiceInACell() {
+        val plan = MenuLogic.groupByWeek(listOf(
+            MenuEntry(id = "x2", recipeId = "q", day = 4, meal = 3, position = 1, createdAt = 5),
+            MenuEntry(id = "x1", recipeId = "q", day = 4, meal = 3, position = 1, createdAt = 2),
+            MenuEntry(id = "x0", recipeId = "q", day = 4, meal = 3, position = 0, createdAt = 9)
+        ))
+        assertEquals(listOf("x0", "x1", "x2"), plan.cells[4 to 3]!!.map { it.id })
+        assertEquals(3, plan.cells[4 to 3]!!.count { it.recipeId == "q" })
+    }
+
+    @Test fun groupByWeek_emptyMenu() {
+        val plan = MenuLogic.groupByWeek(emptyList())
+        assertTrue(plan.cells.isEmpty() && plan.noMeal.isEmpty() && plan.unplaced.isEmpty())
+    }
 }

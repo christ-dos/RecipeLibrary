@@ -5,6 +5,18 @@ import com.example.recipelibrary.data.Recipe
 /** Groupe d'affichage du menu : un jour (1 = lundi … 7 = dimanche) ou « Sans jour » (null). */
 data class MenuDayGroup(val day: Int?, val entries: List<MenuEntry>)
 
+/**
+ * Menu rangé pour la vue Semaine (spec 004). Toute entrée est dans exactement une des trois parties.
+ * @property cells (jour 1..7, repas 1..3) -> entrées ; seules les cases occupées sont présentes.
+ * @property noMeal jour -> entrées de ce jour sans repas.
+ * @property unplaced entrées sans jour (« À placer »).
+ */
+data class WeekPlan(
+    val cells: Map<Pair<Int, Int>, List<MenuEntry>>,
+    val noMeal: Map<Int, List<MenuEntry>>,
+    val unplaced: List<MenuEntry>
+)
+
 /** Règles pures du menu (spec 002, T010). */
 object MenuLogic {
 
@@ -31,6 +43,24 @@ object MenuLogic {
         return "Choisis une recette pour " + (if (m != null) "$d · $m" else d)
     }
 
+    fun mealName(meal: Int?): String? = meal?.let { MEAL_NAMES.getOrNull(it - 1) }
+
+    /** « Lundi · Midi », « Lundi » (sans repas) ou « Sans jour » ; un repas sans jour est ignoré. */
+    fun dayMealLabel(day: Int?, meal: Int?): String {
+        val d = day?.let { DAY_NAMES.getOrNull(it - 1) } ?: return "Sans jour"
+        val m = mealName(meal)
+        return if (m != null) "$d · $m" else d
+    }
+
+    /**
+     * Jour et repas à écrire : jour hors 1..7 -> sans jour ; repas hors 1..3 -> sans repas ;
+     * sans jour, jamais de repas (FR-002).
+     */
+    fun normalizePlacement(day: Int?, meal: Int?): Pair<Int?, Int?> {
+        val d = day?.takeIf { it in 1..7 } ?: return null to null
+        return d to meal?.takeIf { it in 1..3 }
+    }
+
     fun isValidServings(n: Int?): Boolean = n != null && n in Recipe.MIN_SERVINGS..Recipe.MAX_SERVINGS
     fun isValidTimes(n: Int): Boolean = n in MenuEntry.MIN_TIMES..MenuEntry.MAX_TIMES
 
@@ -54,8 +84,30 @@ object MenuLogic {
     /** Groupes lundi → dimanche puis « Sans jour » ; groupes vides omis ; ordre par position. */
     fun groupByDay(entries: List<MenuEntry>): List<MenuDayGroup> {
         val sorted = entries.sortedWith(compareBy({ it.position }, { it.createdAt }))
-        val days = (1..7).mapNotNull { d -> sorted.filter { it.day == d }.takeIf { it.isNotEmpty() }?.let { MenuDayGroup(d, it) } }
+        // Dans un jour : petit-déjeuner, midi, soir, sans repas ; le tri est stable (position, création)
+        fun mealRank(m: Int?) = m?.takeIf { it in 1..3 } ?: 4
+        val days = (1..7).mapNotNull { d ->
+            sorted.filter { it.day == d }.sortedBy { mealRank(it.meal) }.takeIf { it.isNotEmpty() }?.let { MenuDayGroup(d, it) }
+        }
         val none = sorted.filter { it.day == null || it.day !in 1..7 }
         return if (none.isEmpty()) days else days + MenuDayGroup(null, none)
+    }
+
+    /** Range le menu pour la grille Semaine : aucune entrée perdue ni dupliquée, quelles que soient les données. */
+    fun groupByWeek(entries: List<MenuEntry>): WeekPlan {
+        val sorted = entries.sortedWith(compareBy({ it.position }, { it.createdAt }))
+        val cells = LinkedHashMap<Pair<Int, Int>, MutableList<MenuEntry>>()
+        val noMeal = LinkedHashMap<Int, MutableList<MenuEntry>>()
+        val unplaced = ArrayList<MenuEntry>()
+        for (e in sorted) {
+            val d = e.day
+            val m = e.meal
+            when {
+                d == null || d !in 1..7 -> unplaced += e            // y compris l'état impossible « repas sans jour »
+                m != null && m in 1..3 -> cells.getOrPut(d to m) { ArrayList() } += e
+                else -> noMeal.getOrPut(d) { ArrayList() } += e     // sans repas, ou repas invalide
+            }
+        }
+        return WeekPlan(cells, noMeal, unplaced)
     }
 }

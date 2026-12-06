@@ -59,14 +59,16 @@ class MenuViewModel(
     /** Entrées par recette : sert à l'avertissement avant suppression d'une recette (FR-005). */
     fun menuCount(recipeId: String): Int = entries.value.count { it.recipeId == recipeId }
 
-    fun add(recipe: Recipe) = viewModelScope.launch {
+    fun add(recipe: Recipe, day: Int? = null, meal: Int? = null) = viewModelScope.launch {
         val estimated = foodTable.value?.let { NutritionCalculator(it).estimate(recipe).servings }
-        repo.add(recipe, MenuLogic.defaultServings(recipe, estimated))
+        repo.add(recipe, MenuLogic.defaultServings(recipe, estimated), day, meal)
     }
 
     fun setServings(entryId: String, n: Int) = viewModelScope.launch { repo.setServings(entryId, n) }
     fun setTimes(entryId: String, n: Int) = viewModelScope.launch { repo.setTimes(entryId, n) }
     fun setDay(entryId: String, day: Int?) = viewModelScope.launch { repo.setDay(entryId, day) }
+    fun setPlacement(entryId: String, day: Int?, meal: Int?) = viewModelScope.launch { repo.setPlacement(entryId, day, meal) }
+    fun clearPlacements() = viewModelScope.launch { repo.clearPlacements() }
     fun remove(entryId: String) = viewModelScope.launch { repo.remove(entryId) }
     fun clear() = viewModelScope.launch { repo.clear() }
 

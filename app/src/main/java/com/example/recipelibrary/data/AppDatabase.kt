@@ -14,7 +14,7 @@ import androidx.room.TypeConverters
         com.example.recipelibrary.data.chronodrive.ChronodriveProduct::class,
         com.example.recipelibrary.data.chronodrive.ProductChoice::class
     ],
-    version = 9
+    version = 10
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

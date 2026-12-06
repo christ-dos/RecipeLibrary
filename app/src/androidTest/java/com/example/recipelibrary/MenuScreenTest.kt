@@ -59,6 +59,7 @@ class MenuScreenTest {
                             update(e.id) { it.copy(servings = s) }
                         },
                         onDay = { id, d -> update(id) { it.copy(day = d) } },
+                        onPlace = { id, d, m -> update(id) { it.copy(day = d, meal = if (d == null) null else m) } },
                         onRemove = { id -> entries.removeAll { it.id == id } },
                         onClear = { entries.clear() }
                     )
@@ -151,13 +152,15 @@ class MenuScreenTest {
         addBySearch("crep", "crepes")
         rule.onNodeWithTag("group_0").assertTextEquals("Sans jour")
         rule.onNodeWithTag("day_e1").performClick()
-        rule.onNodeWithTag("day_option_3").performClick()
+        rule.onNodeWithTag("place_day_3").performClick()
+        rule.onNodeWithTag("place_confirm").performClick()
         rule.waitForIdle()
         assertEquals(3, entries[1].day)
         rule.onNodeWithTag("group_3").assertTextEquals("Mercredi")
         rule.onNodeWithTag("group_0").assertExists() // la tarte reste sans jour
         rule.onNodeWithTag("day_e1").performClick()
-        rule.onNodeWithTag("day_option_0").performClick()
+        rule.onNodeWithTag("place_day_0").performClick()
+        rule.onNodeWithTag("place_confirm").performClick()
         rule.waitForIdle()
         assertEquals(null, entries[1].day)
         rule.onNodeWithTag("group_3").assertIsNotDisplayed()

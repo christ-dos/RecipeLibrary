@@ -10,8 +10,10 @@ class MenuRepository(private val dao: MenuDao) {
     fun observeExtras() = dao.observeExtras()
 
     /** Ajoute la recette en fin de menu, avec les parts par défaut de [MenuLogic.defaultServings]. */
-    suspend fun add(recipe: Recipe, defaultServings: Int?) =
-        dao.appendEntry(MenuEntry(recipeId = recipe.id, servings = defaultServings))
+    suspend fun add(recipe: Recipe, defaultServings: Int?, day: Int? = null, meal: Int? = null) {
+        val (d, m) = MenuLogic.normalizePlacement(day, meal)
+        dao.appendEntry(MenuEntry(recipeId = recipe.id, servings = defaultServings, day = d, meal = m))
+    }
 
     suspend fun setServings(id: String, servings: Int?) {
         if (servings == null || servings in Recipe.MIN_SERVINGS..Recipe.MAX_SERVINGS) dao.setServings(id, servings)
@@ -24,6 +26,15 @@ class MenuRepository(private val dao: MenuDao) {
     suspend fun setDay(id: String, day: Int?) {
         if (day == null || day in 1..7) dao.setDay(id, day)
     }
+
+    /** Place l'entrée dans une case ; jour hors 1..7 ou repas hors 1..3 : refusé, rien n'est écrit. */
+    suspend fun setPlacement(id: String, day: Int?, meal: Int?) {
+        if (day != null && day !in 1..7) return
+        if (meal != null && meal !in 1..3) return
+        dao.setPlacement(id, day, meal)
+    }
+
+    suspend fun clearPlacements() = dao.clearPlacements()
 
     suspend fun remove(id: String) = dao.deleteEntry(id)
     suspend fun clear() = dao.clearMenu()

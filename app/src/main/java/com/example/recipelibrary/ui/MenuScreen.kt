@@ -14,6 +14,10 @@ import coil.compose.AsyncImage
 import com.example.recipelibrary.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,6 +70,9 @@ private val Lavender = Color(0xFFEFE5FF)
 private val VioletBorder = Color(0xFFC9B3F5)
 private val Ink = Color(0xFF1F1A2E)
 
+/** Vue du menu (spec 004) : liste par jour, ou grille de la semaine. */
+enum class MenuViewMode { LIST, WEEK }
+
 /** Actions du menu, branchées sur [MenuViewModel] par l'activité et sur des faux dans les tests. */
 class MenuActions(
     /**
@@ -76,7 +84,12 @@ class MenuActions(
     val onTimes: (entryId: String, n: Int) -> Unit = { _, _ -> },
     /** « Indiquer les parts de la recette » : seule écriture d'une recette depuis le menu. */
     val onSetRecipeServings: (entry: MenuEntry, recipe: Recipe, n: Int) -> Unit = { _, _, _ -> },
+    /** Vue Liste : change le jour, le repas est gardé (« Sans jour » l'efface). */
     val onDay: (entryId: String, day: Int?) -> Unit = { _, _ -> },
+    /** Place ou déplace une entrée dans une case (jour + repas) ; sans jour, pas de repas. */
+    val onPlace: (entryId: String, day: Int?, meal: Int?) -> Unit = { _, _, _ -> },
+    /** « Retirer les jours » : toutes les entrées passent sans jour ni repas. */
+    val onClearDays: () -> Unit = {},
     val onRemove: (entryId: String) -> Unit = {},
     val onClear: () -> Unit = {},
     val onOpenRecipe: (Recipe) -> Unit = {}
@@ -123,10 +136,23 @@ fun MenuScreen(
     tabState: MutableState<Int> = rememberSaveable { mutableStateOf(0) },
     clearRequest: MutableState<Boolean> = remember { mutableStateOf(false) },
     /** Vrai quand la corbeille est dans la barre du haut : plus de bouton flottant pour vider. */
-    clearInTopBar: Boolean = false
+    clearInTopBar: Boolean = false,
+    /** Vue du menu : Liste ou Semaine (spec 004) ; [onViewMode] écrit la préférence. */
+    viewMode: MenuViewMode = MenuViewMode.LIST,
+    onViewMode: (MenuViewMode) -> Unit = {}
 ) {
     var tab by tabState
     var showClear by clearRequest
+    /** Jour ouvert de la vue Semaine (aujourd'hui au départ) et fenêtre « quand ajouter ». */
+    var weekDay by rememberSaveable { mutableStateOf(todayIndex()) }
+    var showAddWhen by remember { mutableStateOf(false) }
+    if (showAddWhen) {
+        AddWhenDialog(
+            initialDay = weekDay,
+            onDismiss = { showAddWhen = false },
+            onChoose = { d, m -> showAddWhen = false; actions.onPickRecipe(d, m) }
+        )
+    }
     Box(modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         TabRow(
@@ -140,7 +166,7 @@ fun MenuScreen(
                 selectedContentColor = Violet, unselectedContentColor = VioletBorder,
                 text = { Text("Courses", fontSize = 18.sp, fontWeight = FontWeight.Bold) })
         }
-        if (tab == 0) MenuView(entries, recipesById, allRecipes, actions, showClear, { showClear = it })
+        if (tab == 0) MenuView(entries, recipesById, allRecipes, actions, showClear, { showClear = it }, viewMode, onViewMode, weekDay, { weekDay = it })
         else ShoppingListView(shopping, extras, menuEmpty = entries.isEmpty(), recipeCount = entries.size, actions = shoppingActions)
     }
     // Boutons flottants de l'onglet Menu : « + » comme sur « Mes recettes », et au-dessus la corbeille (vider le menu)
@@ -160,7 +186,7 @@ fun MenuScreen(
                 }
             }
             FloatingActionButton(
-                onClick = { actions.onPickRecipe(null, null) },
+                onClick = { if (viewMode == MenuViewMode.WEEK) showAddWhen = true else actions.onPickRecipe(null, null) },
                 backgroundColor = Pink, shape = CircleShape,
                 modifier = Modifier.testTag("add_recipe")
             ) {
@@ -172,7 +198,10 @@ fun MenuScreen(
 }
 
 @Composable
-private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>, allRecipes: List<Recipe>, actions: MenuActions, showClear: Boolean, onShowClear: (Boolean) -> Unit) {
+private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>, allRecipes: List<Recipe>, actions: MenuActions, showClear: Boolean, onShowClear: (Boolean) -> Unit, viewMode: MenuViewMode, onViewMode: (MenuViewMode) -> Unit, weekDay: Int, onWeekDay: (Int) -> Unit) {
+    var showClearDays by remember { mutableStateOf(false) }
+    /** Entrée en cours de placement ou de déplacement (vue Semaine : toucher une carte ou « Placer »). */
+    var placeId by rememberSaveable { mutableStateOf<String?>(null) }
     var servingsFor by remember { mutableStateOf<MenuEntry?>(null) }
     /** Jours repliés (0 = « Sans jour ») : tout est déplié par défaut. */
     val folded = remember { mutableStateMapOf<Int, Boolean>() }
@@ -188,6 +217,29 @@ private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>,
             dismissButton = { TextButton(onClick = { onShowClear(false) }) { Text("Annuler") } }
         )
     }
+    if (showClearDays) {
+        AlertDialog(
+            onDismissRequest = { showClearDays = false },
+            title = { Text("Retirer les jours ?") },
+            text = { Text("Les recettes restent au menu, sans jour ni repas. La liste de courses ne change pas.") },
+            confirmButton = {
+                TextButton(onClick = { showClearDays = false; actions.onClearDays() }, modifier = Modifier.testTag("clear_days_confirm")) { Text("Retirer") }
+            },
+            dismissButton = { TextButton(onClick = { showClearDays = false }) { Text("Annuler") } }
+        )
+    }
+    placeId?.let { id ->
+        val entry = entries.firstOrNull { it.id == id }
+        if (entry == null) placeId = null
+        else PlaceDialog(
+            recipeTitle = recipesById[entry.recipeId]?.title ?: "Recette supprimée",
+            moving = entry.day != null,
+            initialDay = entry.day?.takeIf { it in 1..7 } ?: weekDay,
+            initialMeal = if (entry.day != null) entry.meal?.takeIf { it in 1..3 } else defaultMeal(),
+            onDismiss = { placeId = null },
+            onPlace = { d, m -> placeId = null; actions.onPlace(id, d, m) }
+        )
+    }
     servingsFor?.let { entry ->
         val recipe = recipesById[entry.recipeId]
         if (recipe == null) servingsFor = null
@@ -201,13 +253,23 @@ private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>,
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (entries.isEmpty()) {
+        ViewSelector(viewMode, onViewMode, canClearDays = entries.any { it.day != null }, onClearDays = { showClearDays = true })
+        if (viewMode == MenuViewMode.WEEK) {
+            WeekView(
+                entries, recipesById,
+                selected = weekDay, onSelectDay = onWeekDay,
+                onEntryClick = { id -> if (entries.firstOrNull { it.id == id }?.let { recipesById[it.recipeId] } != null) placeId = id },
+                onOpen = { id -> entries.firstOrNull { it.id == id }?.let { recipesById[it.recipeId] }?.let(actions.onOpenRecipe) },
+                onRemove = actions.onRemove,
+                onPlace = { placeId = it },
+                modifier = Modifier.weight(1f)
+            )
+        } else if (entries.isEmpty()) {
             Text(
                 "Ton menu est vide. Ajoute les recettes que tu veux cuisiner, la liste de courses se fera toute seule.",
                 color = Grey, modifier = Modifier.padding(24.dp).testTag("menu_empty")
             )
-            return
-        }
+        } else {
         val groups = MenuLogic.groupByDay(entries)
         LazyColumn(Modifier.fillMaxSize().testTag("menu_list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
             groups.forEach { group ->
@@ -238,10 +300,46 @@ private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>,
                         EntryCard(
                             entry, recipesById[entry.recipeId], actions,
                             last = i == group.entries.lastIndex,
-                            onAskRecipeServings = { servingsFor = entry }
+                            onAskRecipeServings = { servingsFor = entry },
+                            onPlace = { placeId = entry.id }
                         )
                     }
                 }
+            }
+        }
+        }
+    }
+}
+
+/** Sélecteur Liste / Semaine, et « Retirer les jours » quand au moins une recette a un jour. */
+@Composable
+private fun ViewSelector(viewMode: MenuViewMode, onViewMode: (MenuViewMode) -> Unit, canClearDays: Boolean, onClearDays: () -> Unit) {
+    // Sélecteur centré ; « Retirer » est posé à droite sans le décaler
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(50)
+        Row(Modifier.clip(shape).border(1.5.dp, VioletBorder, shape)) {
+            @Composable fun segment(text: String, mode: MenuViewMode, tag: String) {
+                val selected = viewMode == mode
+                Box(
+                    Modifier.background(if (selected) Violet else Color.White).clickable { onViewMode(mode) }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .semantics { this.selected = selected }.testTag(tag),
+                    contentAlignment = Alignment.Center
+                ) { Text(text, color = if (selected) Color.White else Violet, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+            }
+            segment("Liste", MenuViewMode.LIST, "view_list")
+            segment("Semaine", MenuViewMode.WEEK, "view_week")
+        }
+        if (canClearDays) {
+            // Icône calendrier + petit libellé « Retirer » dessous (description complète pour l'accessibilité)
+            Column(
+                Modifier.align(Alignment.CenterEnd).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClearDays)
+                    .semantics(mergeDescendants = true) { contentDescription = "Retirer les jours" }
+                    .padding(horizontal = 8.dp, vertical = 2.dp).testTag("clear_days"),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Image(painterResource(R.drawable.ic_a_planifier), contentDescription = null, modifier = Modifier.size(32.dp))
+                Text("Retirer", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -278,7 +376,7 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun EntryCard(entry: MenuEntry, recipe: Recipe?, actions: MenuActions, last: Boolean, onAskRecipeServings: () -> Unit) {
+private fun EntryCard(entry: MenuEntry, recipe: Recipe?, actions: MenuActions, last: Boolean, onAskRecipeServings: () -> Unit, onPlace: () -> Unit) {
     val shape = if (last) RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp) else RoundedCornerShape(0.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(Color.White).testTag("entry_${entry.id}")
@@ -308,6 +406,13 @@ private fun EntryCard(entry: MenuEntry, recipe: Recipe?, actions: MenuActions, l
                     }
                 }
                 if (recipe != null) {
+                    MenuLogic.mealName(entry.meal)?.takeIf { entry.day in 1..7 }?.let { meal ->
+                        Text(
+                            meal, color = Violet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp).background(VioletLight, RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 2.dp).testTag("meal_${entry.id}")
+                        )
+                    }
                     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val servings = entry.servings
                         if (servings != null) {
@@ -324,7 +429,7 @@ private fun EntryCard(entry: MenuEntry, recipe: Recipe?, actions: MenuActions, l
                             )
                         }
                         Spacer(Modifier.weight(1f))
-                        DayPicker(entry, onDay = { actions.onDay(entry.id, it) })
+                        DayPicker(entry, onClick = onPlace)
                     }
                     if (entry.servings == null) {
                         OutlinedButton(
@@ -345,7 +450,7 @@ private fun EntryCard(entry: MenuEntry, recipe: Recipe?, actions: MenuActions, l
 }
 
 @Composable
-private fun Stepper(value: Int, range: IntRange, label: String, tag: String, onChange: (Int) -> Unit) {
+internal fun Stepper(value: Int, range: IntRange, label: String, tag: String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(
             onClick = { if (value - 1 in range) onChange(value - 1) }, enabled = value - 1 in range,
@@ -362,20 +467,11 @@ private fun Stepper(value: Int, range: IntRange, label: String, tag: String, onC
     }
 }
 
-/** Changer le jour d'une recette : icône calendrier, liste des jours. */
+/** Icône calendrier d'une carte : ouvre le dialogue jour + repas (en une seule étape), comme dans la vue Semaine. */
 @Composable
-private fun DayPicker(entry: MenuEntry, onDay: (Int?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp).testTag("day_${entry.id}")) {
-            Icon(painterResource(R.drawable.ic_calendrier), contentDescription = "Jour : ${MenuLogic.dayName(entry.day)}", tint = Color.Unspecified, modifier = Modifier.size(26.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (1..7).forEach { d ->
-                DropdownMenuItem(onClick = { open = false; onDay(d) }, modifier = Modifier.testTag("day_option_$d")) { Text(MenuLogic.dayName(d)) }
-            }
-            DropdownMenuItem(onClick = { open = false; onDay(null) }, modifier = Modifier.testTag("day_option_0")) { Text("Sans jour") }
-        }
+private fun DayPicker(entry: MenuEntry, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp).testTag("day_${entry.id}")) {
+        Icon(painterResource(R.drawable.ic_calendrier), contentDescription = "Jour : ${MenuLogic.dayMealLabel(entry.day, entry.meal)}", tint = Color.Unspecified, modifier = Modifier.size(26.dp))
     }
 }
 

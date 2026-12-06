@@ -20,12 +20,17 @@ data class MenuEntry(
     @ColumnInfo(defaultValue = "1") val times: Int = 1,
     /** 1 = lundi … 7 = dimanche ; null = « Sans jour ». */
     val day: Int? = null,
+    /** 1 = petit-déjeuner, 2 = midi, 3 = soir ; null = sans repas. Jamais renseigné sans [day] (spec 004). */
+    val meal: Int? = null,
     val position: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
 ) {
     companion object {
         const val MIN_TIMES = 1
         const val MAX_TIMES = 10
+        const val MEAL_BREAKFAST = 1
+        const val MEAL_LUNCH = 2
+        const val MEAL_DINNER = 3
     }
 }
 

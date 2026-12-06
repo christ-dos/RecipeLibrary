@@ -1,0 +1,3 @@
+# Prompt à transmettre à Claude
+
+Analyse le projet Recipy existant, puis réalise la refonte du dialogue « Ajouter une recette » en suivant CLAUDE.md et wireframes/03-wireframe-cible.png. Utilise les PNG du dossier assets sans les redessiner. Reproduis les jours, états sélectionnés, boutons et bordures via les styles du framework actuel, pas via des images. Remplace les deux croix de choix par a-planifier.png, mais conserve la croix de fermeture. Ne modifie pas la logique métier ni le reste de l'application. Vérifie le rendu mobile et les tests existants, puis résume les modifications et les éventuels écarts par rapport à la maquette.

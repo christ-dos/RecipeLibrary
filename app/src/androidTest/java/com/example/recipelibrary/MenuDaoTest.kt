@@ -127,4 +127,91 @@ class MenuDaoTest {
         menu.expireChecks(now)
         assertEquals(listOf("food:recent"), db.menuDao().observeCheckedKeys().first())
     }
+
+    // ── Spec 004 : repas, placement, retirer les jours ──
+
+    private suspend fun addTwo(): Pair<String, String> {
+        menu.add(crepes, 4); menu.add(quiche, null)
+        val e = db.menuDao().entries()
+        return e[0].id to e[1].id
+    }
+
+    @Test
+    fun setPlacement_writesDayAndMeal_keepsServingsTimesPosition() = runBlocking {
+        val (a, _) = addTwo()
+        menu.setTimes(a, 3)
+        val before = db.menuDao().entries().first { it.id == a }
+        menu.setPlacement(a, 3, 2)
+        val after = db.menuDao().entries().first { it.id == a }
+        assertEquals(3, after.day); assertEquals(2, after.meal)
+        assertEquals(before.copy(day = 3, meal = 2), after)
+    }
+
+    @Test
+    fun setPlacement_withoutDay_writesNoMeal() = runBlocking {
+        val (a, _) = addTwo()
+        menu.setPlacement(a, null, 2)
+        val e = db.menuDao().entries().first { it.id == a }
+        assertEquals(null, e.day); assertEquals(null, e.meal)
+    }
+
+    @Test
+    fun setPlacement_dayWithoutMeal_keepsTheDay() = runBlocking {
+        val (a, _) = addTwo()
+        menu.setPlacement(a, 5, 3)
+        menu.setPlacement(a, 5, null)
+        val e = db.menuDao().entries().first { it.id == a }
+        assertEquals(5, e.day); assertEquals(null, e.meal)
+    }
+
+    @Test
+    fun setPlacement_invalidValues_refused_nothingWritten() = runBlocking {
+        val (a, _) = addTwo()
+        menu.setPlacement(a, 2, 1)
+        menu.setPlacement(a, 8, 1)
+        menu.setPlacement(a, 0, null)
+        menu.setPlacement(a, 3, 4)
+        menu.setPlacement(a, 3, 0)
+        val e = db.menuDao().entries().first { it.id == a }
+        assertEquals(2, e.day); assertEquals(1, e.meal)
+    }
+
+    @Test
+    fun setDay_null_clearsMeal_setDay_keepsIt() = runBlocking {
+        val (a, _) = addTwo()
+        menu.setPlacement(a, 2, 3)
+        menu.setDay(a, 6)
+        assertEquals(6 to 3, db.menuDao().entries().first { it.id == a }.let { it.day to it.meal })
+        menu.setDay(a, null)
+        assertEquals(null to null, db.menuDao().entries().first { it.id == a }.let { it.day to it.meal })
+    }
+
+    @Test
+    fun clearPlacements_clearsAll_deletesNothing_touchesNothingElse() = runBlocking {
+        val (a, b) = addTwo()
+        menu.setPlacement(a, 1, 2); menu.setPlacement(b, 4, null)
+        menu.setServings(a, 7); menu.setTimes(b, 2)
+        menu.check("food:1"); menu.addExtra("papier toilette")
+        val before = db.menuDao().entries()
+        menu.clearPlacements()
+        val after = db.menuDao().entries()
+        assertEquals(before.map { it.copy(day = null, meal = null) }, after)
+        assertEquals(listOf("food:1"), db.menuDao().observeCheckedKeys().first())
+        assertEquals(listOf("papier toilette"), db.menuDao().observeExtras().first().map { it.text })
+    }
+
+    @Test
+    fun add_inACell_defaultServings_endOfMenu_sameRecipeInTwoCells() = runBlocking {
+        menu.add(crepes, 4)
+        menu.add(quiche, 6, day = 3, meal = 3)
+        menu.add(quiche, 6, day = 4, meal = 1)
+        menu.add(crepes, 4)                       // sans case
+        menu.add(crepes, 4, day = null, meal = 2) // repas sans jour : ignoré
+        val e = db.menuDao().entries()
+        assertEquals(listOf(0, 1, 2, 3, 4), e.map { it.position })
+        assertEquals(listOf(3 to 3, 4 to 1), e.filter { it.recipeId == "quiche" }.map { it.day to it.meal })
+        assertEquals(2, e.count { it.recipeId == "quiche" })
+        assertEquals(listOf(6, 6), e.filter { it.recipeId == "quiche" }.map { it.servings })
+        assertEquals(listOf<Pair<Int?, Int?>>(null to null, null to null, null to null), e.filter { it.recipeId == "crepes" }.map { it.day to it.meal })
+    }
 }

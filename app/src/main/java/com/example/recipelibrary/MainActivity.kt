@@ -46,6 +46,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -548,8 +550,17 @@ class MainActivity : ComponentActivity() {
 
                     // ── Choisir une recette pour le menu (spec 004, US5) ─────
                     // Hors MAIN_ROUTES : pas de barre du bas pendant le choix. Le jour et le repas
-                    // de la case visée s'ajouteront avec la vue Semaine.
-                    composable("search_pick") {
+                    // de la case visée (vue Semaine) arrivent en arguments facultatifs.
+                    composable(
+                        "search_pick?day={day}&meal={meal}",
+                        arguments = listOf(
+                            navArgument("day") { type = NavType.IntType; defaultValue = -1 },
+                            navArgument("meal") { type = NavType.IntType; defaultValue = -1 }
+                        )
+                    ) { backStack ->
+                        // Case visée (vue Semaine) : -1 = aucune ; la normalisation écarte tout ce qui est invalide
+                        val pickDay = backStack.arguments?.getInt("day")?.takeIf { it in 1..7 }
+                        val pickMeal = backStack.arguments?.getInt("meal")?.takeIf { it in 1..3 && pickDay != null }
                         val inMenu = remember(menuEntries) { menuEntries.map { it.recipeId }.toSet() }
                         Scaffold(
                             backgroundColor = ScreenBg,
@@ -558,10 +569,10 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.padding(innerPadding)) {
                                 SearchScreen(
                                     recipes = recipes,
-                                    onRecipeClick = { r -> menuVm.add(r); navController.popBackStack() },
+                                    onRecipeClick = { r -> menuVm.add(r, pickDay, pickMeal); navController.popBackStack() },
                                     onBack = { navController.popBackStack() },
                                     pick = SearchPick(
-                                        label = com.example.recipelibrary.data.menu.MenuLogic.pickBannerLabel(null, null),
+                                        label = com.example.recipelibrary.data.menu.MenuLogic.pickBannerLabel(pickDay, pickMeal),
                                         alreadyInMenu = inMenu
                                     ),
                                     onCancel = { navController.popBackStack() }
@@ -580,6 +591,9 @@ class MainActivity : ComponentActivity() {
                         // L'onglet et la demande « vider le menu » vivent ici : la corbeille est dans la barre du haut
                         val menuTab = rememberSaveable { mutableStateOf(0) }
                         val clearRequest = remember { mutableStateOf(false) }
+                        // Vue Liste ou Semaine : lue dans les préférences, retrouvée à la réouverture
+                        val viewPref = remember { com.example.recipelibrary.data.menu.MenuViewPref(context.getSharedPreferences(com.example.recipelibrary.data.menu.MenuViewPref.FILE, android.content.Context.MODE_PRIVATE)) }
+                        var menuView by remember { mutableStateOf(viewPref.read()) }
                         Scaffold(
                             backgroundColor = ScreenBg,
                             topBar = {
@@ -600,13 +614,14 @@ class MainActivity : ComponentActivity() {
                         ) { innerPadding ->
                             MenuScreen(
                                 tabState = menuTab, clearRequest = clearRequest, clearInTopBar = true,
+                                viewMode = menuView, onViewMode = { menuView = it; viewPref.write(it) },
                                 entries = menuEntries,
                                 recipesById = byId,
                                 allRecipes = recipes,
                                 shopping = shopping,
                                 modifier = Modifier.padding(innerPadding),
                                 actions = MenuActions(
-                                    onPickRecipe = { _, _ -> navController.navigate("search_pick") },
+                                    onPickRecipe = { d, m -> navController.navigate("search_pick?day=${d ?: -1}&meal=${m ?: -1}") },
                                     onServings = { id, n -> menuVm.setServings(id, n) },
                                     onTimes = { id, n -> menuVm.setTimes(id, n) },
                                     onSetRecipeServings = { entry, r, n ->
@@ -615,6 +630,8 @@ class MainActivity : ComponentActivity() {
                                         menuVm.setServings(entry.id, n)
                                     },
                                     onDay = { id, d -> menuVm.setDay(id, d) },
+                                    onPlace = { id, d, m -> menuVm.setPlacement(id, d, m) },
+                                    onClearDays = { menuVm.clearPlacements() },
                                     onRemove = { menuVm.remove(it) },
                                     onClear = { menuVm.clear() },
                                     onOpenRecipe = { navController.navigate("detail/${it.id}") }

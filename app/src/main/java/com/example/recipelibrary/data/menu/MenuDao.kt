@@ -33,8 +33,17 @@ interface MenuDao {
     @Query("UPDATE menu_entries SET times = :times WHERE id = :id")
     suspend fun setTimes(id: String, times: Int)
 
-    @Query("UPDATE menu_entries SET day = :day WHERE id = :id")
+    /** Change le jour : le repas est gardé, sauf « Sans jour » qui l'efface (un repas sans jour n'existe pas). */
+    @Query("UPDATE menu_entries SET day = :day, meal = CASE WHEN :day IS NULL THEN NULL ELSE meal END WHERE id = :id")
     suspend fun setDay(id: String, day: Int?)
+
+    /** Place l'entrée dans une case : jour et repas d'un coup ; sans jour, pas de repas. Parts et position inchangées. */
+    @Query("UPDATE menu_entries SET day = :day, meal = CASE WHEN :day IS NULL THEN NULL ELSE :meal END WHERE id = :id")
+    suspend fun setPlacement(id: String, day: Int?, meal: Int?)
+
+    /** « Retirer les jours » : toutes les entrées passent sans jour ni repas, aucune n'est supprimée. */
+    @Query("UPDATE menu_entries SET day = NULL, meal = NULL")
+    suspend fun clearPlacements()
 
     @Query("DELETE FROM menu_entries WHERE id = :id")
     suspend fun deleteEntry(id: String)

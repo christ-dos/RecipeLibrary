@@ -12,6 +12,7 @@ import com.example.recipelibrary.data.MIGRATION_5_6
 import com.example.recipelibrary.data.MIGRATION_6_7
 import com.example.recipelibrary.data.MIGRATION_7_8
 import com.example.recipelibrary.data.MIGRATION_8_9
+import com.example.recipelibrary.data.MIGRATION_9_10
 import com.example.recipelibrary.data.IngredientWeight
 import com.example.recipelibrary.data.PendingImport
 import com.example.recipelibrary.data.Recipe
@@ -164,7 +165,7 @@ class DatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
@@ -214,7 +215,7 @@ class DatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
@@ -304,7 +305,7 @@ class DatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
@@ -371,7 +372,7 @@ class DatabaseMigrationTest {
         }
 
         val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
@@ -441,7 +442,7 @@ class DatabaseMigrationTest {
 
         // Room vérifie à l'ouverture que les tables créées par la migration ont exactement le schéma attendu
         val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
@@ -474,6 +475,95 @@ class DatabaseMigrationTest {
             chrono.setChoice(com.example.recipelibrary.data.chronodrive.ProductChoice("food:13005", 365920, 2))
             assertEquals(365920L, chrono.getChoice("food:13005")?.productId)
             assertEquals(true, chrono.getById(365920)?.stillFavorite)
+        } finally {
+            migrated.close()
+            ctx.deleteDatabase(name)
+        }
+    }
+
+    // ── 13. Migration 9 → 10 : entrées de menu conservées, repas vide (spec 004) ──
+
+    @Test
+    fun migration_9_to_10_keepsMenuEntries_mealNull() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "migration-test-v9.db"
+        ctx.deleteDatabase(name)
+
+        // Base au format v9, telle que Room la créait avant le planning
+        ctx.openOrCreateDatabase(name, android.content.Context.MODE_PRIVATE, null).use { raw ->
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `recipes` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `source_url` TEXT, `description` TEXT, `ingredients` TEXT NOT NULL, `steps` TEXT NOT NULL, `category` TEXT, `tags` TEXT NOT NULL, `notes` TEXT, `image_url` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            raw.execSQL("ALTER TABLE recipes ADD COLUMN servings INTEGER")
+            raw.execSQL("ALTER TABLE recipes ADD COLUMN servings_source TEXT")
+            raw.execSQL("ALTER TABLE recipes ADD COLUMN ingredient_weights TEXT NOT NULL DEFAULT '{}'")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `pending_imports` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `url` TEXT NOT NULL, `status` TEXT NOT NULL, `recipe_json` TEXT, `error` TEXT, `created_at` INTEGER NOT NULL)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `menu_entries` (`id` TEXT NOT NULL, `recipe_id` TEXT NOT NULL, `servings` INTEGER, `times` INTEGER NOT NULL DEFAULT 1, `day` INTEGER, `position` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_entries_recipe_id` ON `menu_entries` (`recipe_id`)")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `shopping_checks` (`item_key` TEXT NOT NULL, `checked_at` INTEGER NOT NULL, PRIMARY KEY(`item_key`))")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `shopping_extras` (`id` TEXT NOT NULL, `text` TEXT NOT NULL, `checked` INTEGER NOT NULL DEFAULT 0, `position` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `food_substitutions` (`text_key` TEXT NOT NULL, `food_code` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`text_key`))")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `chronodrive_products` (`product_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `brand` TEXT, `aisle` TEXT NOT NULL, `still_favorite` INTEGER NOT NULL DEFAULT 1, `imported_at` INTEGER NOT NULL, PRIMARY KEY(`product_id`))")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS `product_choices` (`item_key` TEXT NOT NULL, `product_id` INTEGER NOT NULL, `chosen_at` INTEGER NOT NULL, PRIMARY KEY(`item_key`))")
+            raw.execSQL("CREATE INDEX IF NOT EXISTS `index_product_choices_product_id` ON `product_choices` (`product_id`)")
+            raw.execSQL(
+                "INSERT INTO recipes VALUES ('r-crepes', 'Crêpes', NULL, 'Dessert', " +
+                    "'[\"250 g de farine\",\"4 œufs\"]', '[\"Mélanger\"]', 'Desserts', '[\"rapide\"]', NULL, NULL, 1000, 2000, 4, 'USER', '{}')"
+            )
+            raw.execSQL(
+                "INSERT INTO recipes VALUES ('r-quiche', 'Quiche', NULL, NULL, " +
+                    "'[\"3 œufs\"]', '[]', 'Plats', '[]', NULL, NULL, 1100, 2100, NULL, NULL, '{}')"
+            )
+            // une avec parts + jour, une avec « fois » sans jour, la même recette en double
+            raw.execSQL("INSERT INTO menu_entries (id, recipe_id, servings, times, day, position, created_at) VALUES ('m1', 'r-crepes', 6, 1, 3, 0, 6000)")
+            raw.execSQL("INSERT INTO menu_entries (id, recipe_id, servings, times, day, position, created_at) VALUES ('m2', 'r-quiche', NULL, 2, NULL, 1, 6100)")
+            raw.execSQL("INSERT INTO menu_entries (id, recipe_id, servings, times, day, position, created_at) VALUES ('m3', 'r-crepes', 4, 1, NULL, 2, 6200)")
+            raw.execSQL("INSERT INTO shopping_checks (item_key, checked_at) VALUES ('txt:farine', 7000)")
+            raw.execSQL("INSERT INTO shopping_checks (item_key, checked_at) VALUES ('food:22000', 7100)")
+            raw.execSQL("INSERT INTO shopping_extras (id, text, checked, position, created_at) VALUES ('x1', 'Papier toilette', 0, 0, 8000)")
+            raw.execSQL("INSERT INTO shopping_extras (id, text, checked, position, created_at) VALUES ('x2', 'Piles', 1, 1, 8100)")
+            raw.version = 9
+        }
+
+        val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crepes = migrated.recipeDao().getById("r-crepes")!!
+            assertEquals(
+                Recipe(
+                    id = "r-crepes", title = "Crêpes", description = "Dessert",
+                    ingredients = listOf("250 g de farine", "4 œufs"), steps = listOf("Mélanger"),
+                    category = "Desserts", tags = listOf("rapide"), createdAt = 1000L, updatedAt = 2000L,
+                    servings = 4, servingsSource = Recipe.SERVINGS_USER
+                ),
+                crepes
+            )
+            assertEquals("Quiche", migrated.recipeDao().getById("r-quiche")?.title)
+
+            val menu = migrated.menuDao()
+            val e = menu.entries()
+            assertEquals(listOf("m1", "m2", "m3"), e.map { it.id })
+            assertEquals(listOf<Int?>(6, null, 4), e.map { it.servings })
+            assertEquals(listOf(1, 2, 1), e.map { it.times })
+            assertEquals(listOf<Int?>(3, null, null), e.map { it.day })
+            assertEquals(listOf(0, 1, 2), e.map { it.position })
+            assertEquals(listOf(6000L, 6100L, 6200L), e.map { it.createdAt })
+            assertEquals(listOf<Int?>(null, null, null), e.map { it.meal })
+
+            assertEquals(listOf("food:22000", "txt:farine"), menu.observeCheckedKeys().first().sorted())
+            val extras = menu.observeExtras().first()
+            assertEquals(listOf("Papier toilette", "Piles"), extras.map { it.text })
+            assertEquals(listOf(false, true), extras.map { it.checked })
+
+            // La colonne est utilisable : on place une entrée puis on relit
+            menu.setPlacement("m2", 4, 3)
+            val placed = menu.entries().first { it.id == "m2" }
+            assertEquals(4 to 3, placed.day to placed.meal)
+            assertEquals(listOf(2, 1, 1).sorted(), menu.entries().map { it.times }.sorted())
+            // La table Chronodrive de la v9 est intacte
+            migrated.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_product_choices_product_id'"
+            ).use { assertEquals(1, it.count) }
         } finally {
             migrated.close()
             ctx.deleteDatabase(name)

@@ -103,3 +103,13 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         )
     }
 }
+
+/**
+ * Spec 004 : repas facultatif d'une entrée de menu (1 = petit-déjeuner, 2 = midi, 3 = soir).
+ * Colonne nullable sans valeur par défaut : aucune donnée existante n'est modifiée.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("ALTER TABLE menu_entries ADD COLUMN meal INTEGER")
+    }
+}
