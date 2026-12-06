@@ -172,8 +172,28 @@ Règles pour toutes les tâches : tests sur le téléphone par `am instrument` u
 - [X] T046 [P] Vérifier qu'aucune migration existante (`MIGRATION_1_2` à `MIGRATION_8_9`) n'a été modifiée (`git diff` de `APP/data/Migrations.kt` : seulement l'ajout de `MIGRATION_9_10`)
 - [X] T047 Vérifier SC-004 sur le téléphone : base `recipes.db` en version 10 après `adb install -r` ; même nombre de recettes et d'entrées de menu qu'avant (comparer à la sauvegarde de T003), parts et jours identiques, `meal` NULL pour toutes
 - [ ] T048 Essai téléphone sur les données réelles (quickstart §4 points 1 à 8) : entrées d'avant présentes et liste de courses identique ; repas en vue Liste et tri ; « Semaine » (sans repas / à placer) et vue retrouvée après fermeture de l'app ; case vide mercredi/soir -> bandeau « Choisis une recette pour Mercredi · Soir » et photos -> recette ajoutée et présente dans les courses ; « Annuler » et Retour système n'ajoutent rien ; déplacer, « Sans jour », retirer ; « Retirer les jours » ; onglet Recherche de la barre du bas ouvre toujours la fiche ; barre du bas masquée pendant le choix ; vérifier SC-001 (21 cases + « À placer » sans défilement horizontal) et SC-002 / SC-003 (nombre de gestes)
-- [ ] T049 Lancer `/verifie-tests` et rendre compte à l'utilisatrice en **signalant explicitement** : (a) les 6 cas de `MenuScreenTest` réécrits pour le mode choix (comportement remplacé voulu, assertions inchangées, seuls `show()` et l'assistant d'ajout changent), (b) l'ajout de `MIGRATION_9_10` aux listes `addMigrations` de `DatabaseMigrationTest`, (c) les tags `add_search`, `add_list`, `add_cat_<cat>`, `add_result_<id>` retirés, (d) la jonction route `search_pick` -> `menuVm.add` vérifiée seulement par l'essai téléphone ; aucun commit sans demande
+- [X] T049 Lancer `/verifie-tests` et rendre compte à l'utilisatrice en **signalant explicitement** : (a) les 6 cas de `MenuScreenTest` réécrits pour le mode choix (comportement remplacé voulu, assertions inchangées, seuls `show()` et l'assistant d'ajout changent), (b) l'ajout de `MIGRATION_9_10` aux listes `addMigrations` de `DatabaseMigrationTest`, (c) les tags `add_search`, `add_list`, `add_cat_<cat>`, `add_result_<id>` retirés, (d) la jonction route `search_pick` -> `menuVm.add` vérifiée seulement par l'essai téléphone ; aucun commit sans demande
 
+
+### Compte rendu de T049 (2026-12-06) et écarts avec le texte de la spec
+
+Suite complète lancée sur le dernier code : 285 tests JVM et 294 tests téléphone, 0 échec, aucun test désactivé. Modifications de tests existants, signalées :
+
+- 6 cas de `MenuScreenTest` réécrits pour le mode choix (a) ; `ShoppingListScreenTest.addingRecipe_updatesList` adapté à la page de choix.
+- `MIGRATION_9_10` ajoutée aux 5 listes `addMigrations` de `DatabaseMigrationTest` (b).
+- Tags `add_search`, `add_list`, `add_cat_<cat>`, `add_result_<id>` retirés (c). La jonction route `search_pick` -> `menuVm.add` reste à vérifier par l'essai téléphone (d).
+- `week_longTitle_isShortened` : borne de hauteur passée de 80 à 110 dp (titres jusqu'à 4 lignes).
+- `MenuScreenTest.chooseDay_groupsByDay_thenRemoveDay` : les clics `day_option_<n>` deviennent `place_day_<n>` puis `place_confirm` (même vérification du jour et des groupes) ; l'action `onPlace` est ajoutée au montage du test.
+- Anciens tests de la feuille d'entrée (parts, « Ouvrir », poubelle) remplacés par ceux du dialogue de déplacement ; anciens tests du menu déroulant de la vue Liste remplacés par ceux du dialogue en une étape.
+
+Écarts voulus par l'utilisatrice pendant l'essai, non décrits plus haut :
+
+- La grille 7 x 3 (`week_cell_<jour>_<repas>`, `week_day_<n>`, « + » par case) est remplacée par une bande des jours avec coches (`week_strip`, `week_day_<d>`, `week_check_<d>`) et le détail d'un seul jour (`week_day_detail`, `week_meal_<m>`, « Rien de prévu »). Pas de « + » par case : l'ajout passe par le bouton flottant `add_recipe`.
+- Dialogue commun féerique (`ui/AddWhenDialog.kt`, couleurs de la charte de l'app) : « Ajouter une recette » (`add_*`) et « Placer / Déplacer la recette » (`place_*`). Toucher une carte de la vue Semaine ouvre ce dialogue ; une flèche ouvre la recette (`week_open_<id>`) ; la poubelle retire (`week_remove_<id>`). Plus de réglage des parts en vue Semaine (il reste en vue Liste).
+- Vue Liste : l'icône calendrier (`day_<id>`) ouvre le même dialogue, jour et repas en une seule étape (plus de menu déroulant `day_option_*`, `meal_option_*`).
+- « Retirer les jours » devient une icône avec le libellé « Retirer » dessous (même étiquette `clear_days`) ; sélecteur Liste / Semaine centré.
+- Question ouverte : garder les deux vues ? Décision : oui, à réévaluer à l'usage.
+- T048 (essai sur les vraies données) reste à faire par l'utilisatrice ; ses points « case vide » et « bandeau » se lisent avec le bouton flottant et le dialogue ci-dessus.
 ---
 
 ## Dependencies & Execution Order
