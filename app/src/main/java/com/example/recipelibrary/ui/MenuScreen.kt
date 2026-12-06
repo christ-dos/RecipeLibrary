@@ -1,4 +1,4 @@
-package com.example.recipelibrary.ui
+﻿package com.example.recipelibrary.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,7 +67,11 @@ private val Ink = Color(0xFF1F1A2E)
 
 /** Actions du menu, branchées sur [MenuViewModel] par l'activité et sur des faux dans les tests. */
 class MenuActions(
-    val onAdd: (Recipe) -> Unit = {},
+    /**
+     * « Ajouter une recette » (spec 004, US5) : ouvre la page Recherche en mode « choix ».
+     * [day] et [meal] désignent la case visée (vue Semaine) ; null depuis le bouton de la liste.
+     */
+    val onPickRecipe: (day: Int?, meal: Int?) -> Unit = { _, _ -> },
     val onServings: (entryId: String, n: Int) -> Unit = { _, _ -> },
     val onTimes: (entryId: String, n: Int) -> Unit = { _, _ -> },
     /** « Indiquer les parts de la recette » : seule écriture d'une recette depuis le menu. */
@@ -113,10 +118,17 @@ fun MenuScreen(
     actions: MenuActions,
     modifier: Modifier = Modifier,
     extras: List<ShoppingExtra> = emptyList(),
-    shoppingActions: ShoppingActions = ShoppingActions()
+    shoppingActions: ShoppingActions = ShoppingActions(),
+    /** Onglet affiché (0 = Menu, 1 = Courses) et demande « vider le menu » : à fournir quand la barre du haut les partage. */
+    tabState: MutableState<Int> = rememberSaveable { mutableStateOf(0) },
+    clearRequest: MutableState<Boolean> = remember { mutableStateOf(false) },
+    /** Vrai quand la corbeille est dans la barre du haut : plus de bouton flottant pour vider. */
+    clearInTopBar: Boolean = false
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }
-    Column(modifier.fillMaxSize()) {
+    var tab by tabState
+    var showClear by clearRequest
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         TabRow(
             selectedTabIndex = tab, backgroundColor = Color.White, contentColor = Violet,
             indicator = { pos -> TabRowDefaults.Indicator(Modifier.tabIndicatorOffset(pos[tab]).padding(horizontal = 24.dp), height = 3.dp, color = Violet) }
@@ -128,29 +140,52 @@ fun MenuScreen(
                 selectedContentColor = Violet, unselectedContentColor = VioletBorder,
                 text = { Text("Courses", fontSize = 18.sp, fontWeight = FontWeight.Bold) })
         }
-        if (tab == 0) MenuView(entries, recipesById, allRecipes, actions)
+        if (tab == 0) MenuView(entries, recipesById, allRecipes, actions, showClear, { showClear = it })
         else ShoppingListView(shopping, extras, menuEmpty = entries.isEmpty(), recipeCount = entries.size, actions = shoppingActions)
+    }
+    // Boutons flottants de l'onglet Menu : « + » comme sur « Mes recettes », et au-dessus la corbeille (vider le menu)
+    if (tab == 0) {
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (entries.isNotEmpty() && !clearInTopBar) {
+                FloatingActionButton(
+                    onClick = { showClear = true },
+                    backgroundColor = Color.White, contentColor = Violet, shape = CircleShape,
+                    modifier = Modifier.size(44.dp).border(1.5.dp, VioletBorder, CircleShape).testTag("clear_menu")
+                ) {
+                    Icon(painterResource(R.drawable.ic_corbeille), contentDescription = "Vider le menu", tint = Color.Unspecified, modifier = Modifier.size(24.dp))
+                }
+            }
+            FloatingActionButton(
+                onClick = { actions.onPickRecipe(null, null) },
+                backgroundColor = Pink, shape = CircleShape,
+                modifier = Modifier.testTag("add_recipe")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Ajouter une recette", tint = Color.White)
+            }
+        }
+    }
     }
 }
 
 @Composable
-private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>, allRecipes: List<Recipe>, actions: MenuActions) {
-    var showAdd by remember { mutableStateOf(false) }
-    var showClear by remember { mutableStateOf(false) }
+private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>, allRecipes: List<Recipe>, actions: MenuActions, showClear: Boolean, onShowClear: (Boolean) -> Unit) {
     var servingsFor by remember { mutableStateOf<MenuEntry?>(null) }
     /** Jours repliés (0 = « Sans jour ») : tout est déplié par défaut. */
     val folded = remember { mutableStateMapOf<Int, Boolean>() }
 
-    if (showAdd) AddRecipeDialog(allRecipes, onDismiss = { showAdd = false }, onPick = { actions.onAdd(it); showAdd = false })
     if (showClear) {
         AlertDialog(
-            onDismissRequest = { showClear = false },
+            onDismissRequest = { onShowClear(false) },
             title = { Text("Vider le menu ?") },
             text = { Text("Toutes les recettes du menu et les coches de la liste seront retirées. Les recettes elles-mêmes et les articles ajoutés à la main sont gardés.") },
             confirmButton = {
-                TextButton(onClick = { showClear = false; actions.onClear() }, modifier = Modifier.testTag("clear_confirm")) { Text("Vider") }
+                TextButton(onClick = { onShowClear(false); actions.onClear() }, modifier = Modifier.testTag("clear_confirm")) { Text("Vider") }
             },
-            dismissButton = { TextButton(onClick = { showClear = false }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { onShowClear(false) }) { Text("Annuler") } }
         )
     }
     servingsFor?.let { entry ->
@@ -166,28 +201,6 @@ private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>,
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = { showAdd = true },
-                colors = ButtonDefaults.buttonColors(backgroundColor = Violet),
-                shape = RoundedCornerShape(26.dp),
-                elevation = ButtonDefaults.elevation(defaultElevation = 3.dp),
-                modifier = Modifier.weight(1f).height(52.dp).testTag("add_recipe")
-            ) {
-                Icon(Icons.Default.Add, null, tint = Color.White)
-                Spacer(Modifier.width(8.dp))
-                Text("Ajouter une recette", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (entries.isNotEmpty()) {
-                Spacer(Modifier.width(12.dp))
-                OutlinedButton(
-                    onClick = { showClear = true },
-                    shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, VioletBorder),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(52.dp).testTag("clear_menu")
-                ) { Icon(painterResource(R.drawable.ic_corbeille), contentDescription = "Vider le menu", tint = Color.Unspecified, modifier = Modifier.size(28.dp)) }
-            }
-        }
         if (entries.isEmpty()) {
             Text(
                 "Ton menu est vide. Ajoute les recettes que tu veux cuisiner, la liste de courses se fera toute seule.",
@@ -196,7 +209,7 @@ private fun MenuView(entries: List<MenuEntry>, recipesById: Map<String, Recipe>,
             return
         }
         val groups = MenuLogic.groupByDay(entries)
-        LazyColumn(Modifier.fillMaxSize().testTag("menu_list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("menu_list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
             groups.forEach { group ->
                 val day = group.day ?: 0
                 val open = folded[day] != true
@@ -373,49 +386,6 @@ fun groupByCategory(recipes: List<Recipe>): List<Pair<String, List<Recipe>>> {
         .groupBy { it.category?.trim()?.takeIf { c -> c.isNotEmpty() } ?: noCat }
         .map { (cat, list) -> cat to list.sortedBy { Normalize.plain(it.title) } }
         .sortedWith(compareBy({ it.first == noCat }, { Normalize.plain(it.first) }))
-}
-
-@Composable
-private fun AddRecipeDialog(recipes: List<Recipe>, onDismiss: () -> Unit, onPick: (Recipe) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val q = Normalize.plain(query.trim())
-    val groups = remember(recipes, q) {
-        groupByCategory(recipes.filter { q.isEmpty() || Normalize.plain(it.title).contains(q) })
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Ajouter au menu", fontWeight = FontWeight.Bold, color = Violet, fontSize = 18.sp)
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text("Chercher une recette") },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("add_search")
-                )
-                if (groups.isEmpty()) Text("Aucune recette trouvée", color = Grey, modifier = Modifier.padding(8.dp))
-                LazyColumn(Modifier.weight(1f).testTag("add_list")) {
-                    groups.forEach { (cat, list) ->
-                        item(key = "cat_$cat") {
-                            Text(
-                                "${categoryEmoji(cat)} $cat (${list.size})",
-                                fontWeight = FontWeight.Bold, color = Violet,
-                                modifier = Modifier.fillMaxWidth().background(VioletLight, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 6.dp).testTag("add_cat_$cat")
-                            )
-                        }
-                        items(list, key = { it.id }) { r ->
-                            Text(
-                                r.title,
-                                modifier = Modifier.fillMaxWidth().clickable { onPick(r) }
-                                    .padding(vertical = 12.dp, horizontal = 12.dp).testTag("add_result_${r.id}")
-                            )
-                            Divider()
-                        }
-                    }
-                }
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Fermer") }
-            }
-        }
-    }
 }
 
 /** Saisie d'un nombre entier dans [range]. */

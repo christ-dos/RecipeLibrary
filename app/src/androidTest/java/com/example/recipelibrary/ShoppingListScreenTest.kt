@@ -61,7 +61,7 @@ class ShoppingListScreenTest {
             MenuScreen(
                 entries = e, recipesById = byId, allRecipes = byId.values.toList(), shopping = list,
                 actions = MenuActions(
-                    onAdd = { r -> entries += MenuEntry(id = "e${entries.size}", recipeId = r.id, servings = r.servings) },
+                    onPickRecipe = { d, m -> picks += d to m },
                     onClear = { entries.clear(); checked.clear() }
                 ),
                 extras = extras.toList(),
@@ -76,6 +76,8 @@ class ShoppingListScreenTest {
             )
         }
     }
+
+    private val picks = mutableListOf<Pair<Int?, Int?>>()
 
     private fun show() {
         rule.setContent(content)
@@ -112,7 +114,11 @@ class ShoppingListScreenTest {
         rule.onNodeWithTag("label_food:28720").assertDoesNotExist()
         rule.onNodeWithTag("menu_tab").performClick()
         rule.onNodeWithTag("add_recipe").performClick()
-        rule.onNodeWithTag("add_result_quiche").performClick()
+        // Spec 004, US5 : le choix se fait dans la page Recherche (route de l'activité) ; on applique
+        // l'ajout comme elle le fait, avec les parts par défaut de la recette.
+        rule.waitForIdle()
+        assertEquals(listOf<Pair<Int?, Int?>>(null to null), picks)
+        entries += MenuEntry(id = "e${entries.size}", recipeId = "quiche", servings = byId.getValue("quiche").servings)
         rule.onNodeWithTag("courses_tab").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("label_food:22000").assertTextContains("7")
@@ -193,22 +199,16 @@ class ShoppingListScreenTest {
         assertNotNull(rule.onNodeWithTag("item_extra:z20").fetchSemanticsNode())
     }
 
-    @Test fun addDialog_groupedByCategory_noCategoryLast() {
+    // Spec 004, US5 : la fenêtre d'ajout (recettes rangées par catégorie) est remplacée par la page
+    // Recherche en mode « choix » (« Parcourir par catégorie » y est). Le rangement reste testé en JVM
+    // (GroupByCategoryTest) ; ici on vérifie que le bouton ne rouvre plus de fenêtre.
+    @Test fun addRecipe_noDialog_opensPickPage() {
         show()
         rule.onNodeWithTag("menu_tab").performClick()
         rule.onNodeWithTag("add_recipe").performClick()
-        val tops = listOf("add_cat_Desserts", "add_cat_Plats", "add_cat_Sans catégorie").map {
-            rule.onNodeWithTag(it).assertExists().fetchSemanticsNode().boundsInRoot.top
-        }
-        assertEquals(tops.sorted(), tops)
-        // La recherche garde le rangement
-        rule.onNodeWithTag("add_search").performTextInput("qui")
         rule.waitForIdle()
-        rule.onNodeWithTag("add_cat_Plats").assertIsDisplayed()
-        rule.onNodeWithTag("add_result_quiche").assertIsDisplayed()
-        // LazyColumn (Compose 1.5) garde des nœuds retirés : on vérifie qu'ils ne sont plus affichés
-        rule.onNodeWithTag("add_cat_Desserts").assertIsNotDisplayed()
-        rule.onNodeWithTag("add_result_crepes").assertIsNotDisplayed()
+        assertEquals(listOf<Pair<Int?, Int?>>(null to null), picks)
+        rule.onNodeWithTag("add_search").assertDoesNotExist()
     }
 
     @Test fun groupedByAisle_unknownAndManualInOther() {

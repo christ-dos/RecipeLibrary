@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -100,11 +101,21 @@ internal fun bestSuggestion(query: String, recipes: List<Recipe>): String? {
     return best.display
 }
 
+/**
+ * Mode « choix » de la page Recherche (spec 004, US5) : sert à choisir une recette pour le menu.
+ * @param label texte du bandeau (MenuLogic.pickBannerLabel)
+ * @param alreadyInMenu identifiants des recettes déjà au menu (signalées, mais encore ajoutables)
+ */
+data class SearchPick(val label: String, val alreadyInMenu: Set<String> = emptySet())
+
 @Composable
 fun SearchScreen(
     recipes: List<Recipe>,
     onRecipeClick: (Recipe) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Non nul : mode « choix » (bandeau + Annuler) ; nul : page Recherche habituelle, inchangée. */
+    pick: SearchPick? = null,
+    onCancel: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     val recentSearches = remember { mutableStateListOf<String>() }
@@ -154,6 +165,27 @@ fun SearchScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().background(ColorScreenBg)) {
+
+        // ── Bandeau du mode « choix » ─────────────────────────────────────────
+        if (pick != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp)
+                    .background(Color(0xFFEFE5FF), RoundedCornerShape(16.dp))
+                    .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("pick_banner"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    pick.label, color = ColorTitleViolet, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                    modifier = Modifier.weight(1f).testTag("pick_label")
+                )
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("pick_cancel")) {
+                    Text("Annuler", color = ColorTitleViolet, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
         // ── Search bar ────────────────────────────────────────────────────────
         Column(modifier = Modifier.background(ColorScreenBg)) {
@@ -344,7 +376,8 @@ fun SearchScreen(
                             .clickable {
                                 addToRecent(query)
                                 onRecipeClick(r)
-                            },
+                            }
+                            .testTag("search_result_${r.id}"),
                         elevation = 2.dp,
                         shape = RoundedCornerShape(12.dp),
                         backgroundColor = Color.White
@@ -377,13 +410,27 @@ fun SearchScreen(
                                     color = Color(0xFF1F2937)
                                 )
                                 Spacer(Modifier.height(2.dp))
-                                Text(
-                                    if (r.category != null) "${categoryEmoji(r.category)} ${r.category}"
-                                    else "${r.ingredients.size} ingrédient(s)",
-                                    fontSize = 12.sp,
-                                    color = ColorInactiveText,
-                                    maxLines = 1
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (r.category != null) "${categoryEmoji(r.category)} ${r.category}"
+                                        else "${r.ingredients.size} ingrédient(s)",
+                                        fontSize = 12.sp,
+                                        color = ColorInactiveText,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (pick != null && r.id in pick.alreadyInMenu) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "déjà au menu", fontSize = 11.sp, color = ColorTitleViolet,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .background(Color(0xFFEFE5FF), RoundedCornerShape(50))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                .testTag("pick_in_menu_${r.id}")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

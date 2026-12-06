@@ -18,6 +18,19 @@ object MenuLogic {
 
     fun dayName(day: Int?): String = day?.let { DAY_NAMES.getOrNull(it - 1) } ?: "Sans jour"
 
+    /** Repas de la vue Semaine (spec 004) : 1 = petit-déjeuner, 2 = midi, 3 = soir. */
+    val MEAL_NAMES = listOf("Petit-déjeuner", "Midi", "Soir")
+
+    /**
+     * Bandeau de la page Recherche en mode « choix » (spec 004, US5) : « Choisis une recette pour le menu »,
+     * ou pour la case visée (« … pour Mercredi · Soir », « … pour Mercredi »). Jour ou repas invalide : ignoré.
+     */
+    fun pickBannerLabel(day: Int?, meal: Int?): String {
+        val d = day?.let { DAY_NAMES.getOrNull(it - 1) } ?: return "Choisis une recette pour le menu"
+        val m = meal?.let { MEAL_NAMES.getOrNull(it - 1) }
+        return "Choisis une recette pour " + (if (m != null) "$d · $m" else d)
+    }
+
     fun isValidServings(n: Int?): Boolean = n != null && n in Recipe.MIN_SERVINGS..Recipe.MAX_SERVINGS
     fun isValidTimes(n: Int): Boolean = n in MenuEntry.MIN_TIMES..MenuEntry.MAX_TIMES
 

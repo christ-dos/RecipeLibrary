@@ -55,4 +55,27 @@ class MenuLogicTest {
         assertEquals("Sans jour", MenuLogic.dayName(null))
         assertEquals(emptyList<Any>(), MenuLogic.groupByDay(emptyList()))
     }
+
+    // ── Spec 004, US5 : bandeau du mode « choix » (T020) ──
+
+    @Test fun pickBanner_withoutCell() {
+        assertEquals("Choisis une recette pour le menu", MenuLogic.pickBannerLabel(null, null))
+    }
+
+    @Test fun pickBanner_dayAndMeal() {
+        assertEquals("Choisis une recette pour Mercredi · Soir", MenuLogic.pickBannerLabel(3, 3))
+        assertEquals("Choisis une recette pour Lundi · Petit-déjeuner", MenuLogic.pickBannerLabel(1, 1))
+    }
+
+    @Test fun pickBanner_dayOnly() {
+        assertEquals("Choisis une recette pour Mercredi", MenuLogic.pickBannerLabel(3, null))
+    }
+
+    @Test fun pickBanner_invalidValuesIgnored() {
+        assertEquals("Choisis une recette pour le menu", MenuLogic.pickBannerLabel(0, 2))
+        assertEquals("Choisis une recette pour le menu", MenuLogic.pickBannerLabel(8, 2))
+        assertEquals("Choisis une recette pour le menu", MenuLogic.pickBannerLabel(-1, -1))
+        assertEquals("Choisis une recette pour Mardi", MenuLogic.pickBannerLabel(2, 4))
+        assertEquals("Choisis une recette pour Mardi", MenuLogic.pickBannerLabel(2, -1))
+    }
 }

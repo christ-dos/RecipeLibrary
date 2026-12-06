@@ -43,6 +43,8 @@ import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -90,7 +92,7 @@ private val MAIN_ROUTES = setOf("list", "ajouter", "search", "menu")
 
 // ── Shared header ─────────────────────────────────────────────────────────────
 @Composable
-private fun RecipeTopBar(title: String, showBack: Boolean = false, onBack: () -> Unit = {}) {
+private fun RecipeTopBar(title: String, showBack: Boolean = false, onBack: () -> Unit = {}, actions: @Composable BoxScope.() -> Unit = {}) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column {
         Box(
@@ -125,6 +127,7 @@ private fun RecipeTopBar(title: String, showBack: Boolean = false, onBack: () ->
                         color = ActiveLabel,
                         textAlign = TextAlign.Center
                     )
+                    actions()
                 }
             }
         }
@@ -543,6 +546,30 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // ── Choisir une recette pour le menu (spec 004, US5) ─────
+                    // Hors MAIN_ROUTES : pas de barre du bas pendant le choix. Le jour et le repas
+                    // de la case visée s'ajouteront avec la vue Semaine.
+                    composable("search_pick") {
+                        val inMenu = remember(menuEntries) { menuEntries.map { it.recipeId }.toSet() }
+                        Scaffold(
+                            backgroundColor = ScreenBg,
+                            topBar = { RecipeTopBar("Recherche") }
+                        ) { innerPadding ->
+                            Box(Modifier.padding(innerPadding)) {
+                                SearchScreen(
+                                    recipes = recipes,
+                                    onRecipeClick = { r -> menuVm.add(r); navController.popBackStack() },
+                                    onBack = { navController.popBackStack() },
+                                    pick = SearchPick(
+                                        label = com.example.recipelibrary.data.menu.MenuLogic.pickBannerLabel(null, null),
+                                        alreadyInMenu = inMenu
+                                    ),
+                                    onCancel = { navController.popBackStack() }
+                                )
+                            }
+                        }
+                    }
+
                     // ── Menu et liste de courses (spec 002) ───────────────────
                     composable("menu") {
                         LaunchedEffect(Unit) { menuVm.expireChecks() }
@@ -550,18 +577,36 @@ class MainActivity : ComponentActivity() {
                         val shopping by menuVm.shopping.collectAsState()
                         val extras by menuVm.extras.collectAsState()
                         val chronoFavorites by chronoVm.products.collectAsState()
+                        // L'onglet et la demande « vider le menu » vivent ici : la corbeille est dans la barre du haut
+                        val menuTab = rememberSaveable { mutableStateOf(0) }
+                        val clearRequest = remember { mutableStateOf(false) }
                         Scaffold(
                             backgroundColor = ScreenBg,
-                            topBar = { RecipeTopBar("Menu") }
+                            topBar = {
+                                RecipeTopBar("Menu", actions = {
+                                    if (menuTab.value == 0 && menuEntries.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { clearRequest.value = true },
+                                            modifier = Modifier.align(Alignment.CenterEnd).testTag("clear_menu")
+                                        ) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_corbeille), contentDescription = "Vider le menu",
+                                                tint = Color.Unspecified, modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                    }
+                                })
+                            }
                         ) { innerPadding ->
                             MenuScreen(
+                                tabState = menuTab, clearRequest = clearRequest, clearInTopBar = true,
                                 entries = menuEntries,
                                 recipesById = byId,
                                 allRecipes = recipes,
                                 shopping = shopping,
                                 modifier = Modifier.padding(innerPadding),
                                 actions = MenuActions(
-                                    onAdd = { menuVm.add(it) },
+                                    onPickRecipe = { _, _ -> navController.navigate("search_pick") },
                                     onServings = { id, n -> menuVm.setServings(id, n) },
                                     onTimes = { id, n -> menuVm.setTimes(id, n) },
                                     onSetRecipeServings = { entry, r, n ->

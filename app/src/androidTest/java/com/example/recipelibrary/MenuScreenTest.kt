@@ -32,6 +32,8 @@ class MenuScreenTest {
     /** Recettes enregistrées par l'écran : seule « Indiquer les parts de la recette » doit en produire. */
     private val savedRecipes = mutableListOf<Recipe>()
     private var n = 0
+    /** Appels à « Ajouter une recette » (jour, repas) : l'ajout passe désormais par la page Recherche. */
+    private val picks = mutableListOf<Pair<Int?, Int?>>()
 
     private fun update(id: String, f: (MenuEntry) -> MenuEntry) {
         val i = entries.indexOfFirst { it.id == id }
@@ -47,7 +49,7 @@ class MenuScreenTest {
                     allRecipes = recipes.toList(),
                     shopping = emptyList(),
                     actions = MenuActions(
-                        onAdd = { r -> entries += MenuEntry(id = "e${n++}", recipeId = r.id, servings = r.servings, position = entries.size) },
+                        onPickRecipe = { d, m -> picks += d to m },
                         onServings = { id, s -> update(id) { it.copy(servings = s) } },
                         onTimes = { id, t -> update(id) { it.copy(times = t) } },
                         onSetRecipeServings = { e, r, s ->
@@ -65,11 +67,30 @@ class MenuScreenTest {
         }
     }
 
+    /**
+     * Spec 004, US5 : « Ajouter une recette » ouvre la page Recherche en mode « choix » (route de
+     * l'activité, testée dans SearchPickModeTest). Ici on vérifie l'appel, puis on applique l'ajout
+     * comme le fait la route (même entrée qu'avant : parts de la recette). [query] n'est plus utilisé.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun addBySearch(query: String, recipeId: String) {
+        val before = picks.size
         rule.onNodeWithTag("add_recipe").performClick()
-        rule.onNodeWithTag("add_search").performTextInput(query)
-        rule.onNodeWithTag("add_result_$recipeId").performClick()
         rule.waitForIdle()
+        assertEquals(before + 1, picks.size)
+        assertEquals(null to null, picks.last())
+        val r = recipes.first { it.id == recipeId }
+        entries += MenuEntry(id = "e${n++}", recipeId = r.id, servings = r.servings, position = entries.size)
+        rule.waitForIdle()
+    }
+
+    @Test fun addRecipe_opensNoDialog_asksForPickPage() {
+        show()
+        rule.onNodeWithTag("add_recipe").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<Pair<Int?, Int?>>(null to null), picks)
+        rule.onNodeWithTag("add_search").assertDoesNotExist()
+        assertEquals(0, entries.size)
     }
 
     @Test fun emptyMenu_showsInvitation() {
